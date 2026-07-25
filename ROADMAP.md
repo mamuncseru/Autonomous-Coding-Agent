@@ -36,7 +36,7 @@ These are facts about this machine, and they shape the design rather than limit 
 - [x] **Phase 0 — Scaffold**: git repo, `.venv` (python3.11), deps, `codeagent/` package
   skeleton, pytest config, `.gitignore`, and a smoke test that imports the package and
   asserts the version/config surface.
-- [ ] **Phase 1 — Workspace & tools**: `Workspace` (a repo checkout the agent may mutate,
+- [x] **Phase 1 — Workspace & tools**: `Workspace` (a repo checkout the agent may mutate,
   with `git`-backed diff/revert/snapshot) and the tool layer — `list_dir`, `read_file`
   (line-ranged), `grep` (regex, glob-filtered, capped), `edit_file` (unique-match string
   replace), `create_file`, `apply_patch`. Path containment checked after `resolve()`.
