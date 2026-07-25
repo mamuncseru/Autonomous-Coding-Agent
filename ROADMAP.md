@@ -1,0 +1,78 @@
+# Roadmap — Autonomous_coding_agent (#9 in my_ten_agentic_ai)
+
+An autonomous coding agent that takes a **repo path** and an **issue description**, explores
+the codebase with real tools, proposes a fix, applies edits, runs `pytest` inside a
+**sandbox**, reads the failures, and **iterates up to 8 attempts** — logging every step —
+then gets evaluated on **10 SWE-bench-lite instances** with a results table covering
+pass rate, cost, and failure analysis.
+
+Core requirements:
+
+- **Tools, not prompting tricks** — `grep`, `read_file`, `list_dir`, `edit_file` (exact
+  string replace), `apply_patch`, `run_tests`. Every path is confined to the workspace.
+- **Sandboxed test execution** — pytest never runs in the agent's own process or
+  environment. Network off, CPU/memory/wall-clock capped, non-root, workspace mounted.
+- **Failure-driven iteration** — the agent doesn't get told it failed, it gets the parsed
+  pytest output back and decides what to do next. Hard cap of 8 attempts.
+- **Every step logged** — a replayable JSONL trace plus a human-readable markdown
+  transcript per run, with tokens and cost attributed to each model call.
+- **Real evaluation** — 10 SWE-bench-lite instances, checkout at `base_commit`, official
+  `FAIL_TO_PASS` / `PASS_TO_PASS` grading, results table + failure taxonomy.
+
+One commit per phase; each phase is checked off in the commit that completes it.
+
+## Environment constraints (verified 2026-07-24)
+
+These are facts about this machine, and they shape the design rather than limit the scope:
+
+| Constraint | Consequence |
+| --- | --- |
+| No `docker` / `podman` binary, no root | `Sandbox` is a protocol with two backends. `DockerSandbox` is the specified path (built, unit-tested against a faked docker CLI, and the command lines it emits are asserted). `LocalSandbox` runs the same contract via subprocess + per-instance venv with `rlimit`/timeout caps, and is what actually executes here. `--sandbox auto` picks Docker when the daemon answers. |
+| No `ANTHROPIC_API_KEY` | `ModelClient` is injectable. `AnthropicClient` is the live path (cost tracking, tool use, prompt caching); `ScriptedClient` replays canned tool-call sequences so the full loop — including failed attempts and recovery — is exercised offline in tests and in `examples/offline_demo.py`. |
+| SWE-bench-lite repos are heavy (django, sympy, sphinx) | Instance environments are prepared once and cached under `~/.cache/codeagent`. The harness degrades in a documented order: HF `datasets` → vendored instance JSON → bundled mini-benchmark of self-contained real-bug fixtures, so the pipeline is always runnable end to end. |
+
+## Phases
+
+- [x] **Phase 0 — Scaffold**: git repo, `.venv` (python3.11), deps, `codeagent/` package
+  skeleton, pytest config, `.gitignore`, and a smoke test that imports the package and
+  asserts the version/config surface.
+- [ ] **Phase 1 — Workspace & tools**: `Workspace` (a repo checkout the agent may mutate,
+  with `git`-backed diff/revert/snapshot) and the tool layer — `list_dir`, `read_file`
+  (line-ranged), `grep` (regex, glob-filtered, capped), `edit_file` (unique-match string
+  replace), `create_file`, `apply_patch`. Path containment checked after `resolve()`.
+  Tool results are truncated to a token budget. Offline tests for every tool incl. escapes.
+- [ ] **Phase 2 — Sandbox**: `Sandbox` protocol (`exec`, `write_file`, `read_file`,
+  `cleanup`) with `DockerSandbox` (image, `--network none`, `--memory`, `--cpus`,
+  `--user`, bind-mounted workspace, timeout) and `LocalSandbox` (subprocess, venv,
+  resource limits, temp HOME). `SandboxResult` = exit code / stdout / stderr / duration /
+  timed-out flag. Tests drive Docker through a fake CLI and assert the exact argv.
+- [ ] **Phase 3 — pytest runner & failure parsing**: `run_pytest` builds the invocation
+  (node ids, `-rA`, `--tb`, `-p no:cacheprovider`, junit-xml), and the parser turns raw
+  output into `TestReport` — per-test outcome, failing node ids, exception type/message,
+  the traceback frame inside the repo, plus a `FailureCategory` (collection error, import
+  error, syntax error, assertion, timeout, unrelated failure). This is the agent's
+  feedback signal, so it is parsed structurally, not regex-scraped from a summary line.
+- [ ] **Phase 4 — Agent loop**: the 8-attempt controller — explore → propose → edit →
+  test → read failures → revise. Per-attempt snapshot/revert policy, tool-use loop with
+  `is_error` feedback, stagnation detection (identical diff or identical failure set),
+  early exit on green, and a final unified diff as the deliverable. Both model clients.
+- [ ] **Phase 5 — Logging & cost**: `RunLogger` writing `events.jsonl` (every tool call,
+  tool result, model call, sandbox exec, attempt boundary — timestamped, ordered, with
+  a monotonic step id), `transcript.md` (readable), and `summary.json` (outcome, attempts
+  used, tokens, cost from a pricing table, wall time). Redaction of env/secrets.
+- [ ] **Phase 6 — SWE-bench-lite harness**: instance loading (HF → vendored JSON →
+  mini-bench), repo prep at `base_commit`, environment install per instance spec,
+  `test_patch` applied *after* the agent finishes so it can't read the tests, official
+  grading on `FAIL_TO_PASS` + `PASS_TO_PASS`, and `resolved` determination.
+- [ ] **Phase 7 — Evaluation run & results**: run the agent over the 10 selected
+  instances (parallel, resumable, per-instance logs), then `report.py` → results table
+  with pass rate, per-instance attempts/tokens/cost, aggregate cost, and a failure
+  analysis grouping every unresolved instance into a named failure mode.
+- [ ] **Phase 8 — Offline demo & docs**: `examples/offline_demo.py` (mini-bench + scripted
+  model, no key, no Docker — shows a first attempt failing and a later attempt passing),
+  README with architecture, the tool contracts, the sandbox threat model, how to run the
+  real SWE-bench-lite eval, and the results table checked in.
+
+## Status log
+
+- **2026-07-24** — repo created, environment probed, roadmap drafted.
