@@ -30,7 +30,9 @@ These are facts about this machine, and they shape the design rather than limit 
 | No `docker` / `podman` binary, no root | `Sandbox` is a protocol with two backends. `DockerSandbox` is the specified path (built, unit-tested against a faked docker CLI, and the command lines it emits are asserted). `LocalSandbox` runs the same contract via subprocess + per-instance venv with `rlimit`/timeout caps, and is what actually executes here. `--sandbox auto` picks Docker when the daemon answers. |
 | Unprivileged user namespaces **are** permitted (`unshare -rn` works) | The local backend is not a fig leaf: it takes the network away for real via an empty netns, on top of the wall-clock kill, `RLIMIT_AS`, `RLIMIT_CPU`, process-group kill, throwaway `HOME`, and scrubbed environment. It reports `network_isolated` honestly if the kernel ever refuses. |
 | No `ANTHROPIC_API_KEY` | `ModelClient` is injectable. `AnthropicClient` is the live path (cost tracking, tool use, prompt caching); `ScriptedClient` replays canned tool-call sequences so the full loop — including failed attempts and recovery — is exercised offline in tests and in `examples/offline_demo.py`. |
-| SWE-bench-lite repos are heavy (django, sympy, sphinx) | Instance environments are prepared once and cached under `~/.cache/codeagent`. The harness degrades in a documented order: HF `datasets` → vendored instance JSON → bundled mini-benchmark of self-contained real-bug fixtures, so the pipeline is always runnable end to end. |
+| SWE-bench-lite repos are heavy (django, sympy, sphinx) | A depth-1 fetch of the base commit (sub-second even on large repos) plus a per-instance venv. The dataset itself is cached under `~/.cache/codeagent` after one JSON fetch, so later runs need no network. |
+| Test identifiers differ per repo | Only pytest node ids can be run by a pytest runner. django uses unittest labels (`test_x (module.Class)`, driven by `tests/runtests.py`) and sympy uses bare function names (`bin/test`) — together 64% of SWE-bench-lite. The harness detects this and reports `unsupported` rather than running the wrong command and scoring a spurious failure; evaluation is drawn from the 57 pytest-native instances, and the results say so. |
+| Old commits vs today's PyPI | `pip install -e .` on a 2023 Flask commit pulls today's Werkzeug and the package fails to import before a single test runs. `EnvironmentSpec` installs the repo's own pinned test requirements and then applies contemporaneous runtime pins. `--gold` re-runs the maintainer's patch to prove an environment is sound before any agent number from it is believed. |
 
 ## Phases
 
@@ -69,10 +71,13 @@ These are facts about this machine, and they shape the design rather than limit 
   cost, wall time). Cost prices cache writes at 1.25x and cache reads at 0.1x off
   `total_input_tokens`, not the uncached remainder — the difference is an order of
   magnitude on an agentic run. Secrets scrubbed recursively before anything is written.
-- [ ] **Phase 6 — SWE-bench-lite harness**: instance loading (HF → vendored JSON →
-  mini-bench), repo prep at `base_commit`, environment install per instance spec,
-  `test_patch` applied *after* the agent finishes so it can't read the tests, official
-  grading on `FAIL_TO_PASS` + `PASS_TO_PASS`, and `resolved` determination.
+- [x] **Phase 6 — SWE-bench-lite harness**: instance loading over the HF datasets-server
+  rows API (plain JSON, disk-cached — no `datasets`/`pyarrow` for 300 rows), depth-1
+  fetch of the base commit, per-instance venv built from an `EnvironmentSpec` table,
+  `test_patch` applied *after* the agent finishes — with the test paths reset first, so
+  an edited test cannot survive into grading — official `FAIL_TO_PASS` + `PASS_TO_PASS`
+  evaluation, and a `gold=True` mode that runs the maintainer's own patch as the
+  harness's self-check. Validated end to end on `pallets__flask-4992`: F2P 1/1, P2P 18/18.
 - [ ] **Phase 7 — Evaluation run & results**: run the agent over the 10 selected
   instances (parallel, resumable, per-instance logs), then `report.py` → results table
   with pass rate, per-instance attempts/tokens/cost, aggregate cost, and a failure
