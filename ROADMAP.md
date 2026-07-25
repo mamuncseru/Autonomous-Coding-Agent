@@ -56,10 +56,13 @@ These are facts about this machine, and they shape the design rather than limit 
   section grammar rather than the summary line, and tested against real pytest output.
   *(Dropped junit-xml: it is a second source of truth that fails in exactly the same
   cases as the text output, so it would add disagreement without adding coverage.)*
-- [ ] **Phase 4 — Agent loop**: the 8-attempt controller — explore → propose → edit →
-  test → read failures → revise. Per-attempt snapshot/revert policy, tool-use loop with
-  `is_error` feedback, stagnation detection (identical diff or identical failure set),
-  early exit on green, and a final unified diff as the deliverable. Both model clients.
+- [x] **Phase 4 — Agent loop**: the 8-attempt controller — explore → propose → edit →
+  test → read failures → revise. `run_tests` is a tool, so an "attempt" is one full run
+  of the suite rather than a turn counter; a node-id run is exploration and is free.
+  Tool-use loop with `is_error` feedback, stagnation detection (identical diff *and*
+  identical failure set), exploration budget, consecutive-sandbox-failure bail-out,
+  early exit on green, and the *best* attempt's diff restored as the deliverable rather
+  than whatever was on disk last. Both model clients.
 - [ ] **Phase 5 — Logging & cost**: `RunLogger` writing `events.jsonl` (every tool call,
   tool result, model call, sandbox exec, attempt boundary — timestamped, ordered, with
   a monotonic step id), `transcript.md` (readable), and `summary.json` (outcome, attempts
