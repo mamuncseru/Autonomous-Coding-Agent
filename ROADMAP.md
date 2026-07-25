@@ -63,10 +63,12 @@ These are facts about this machine, and they shape the design rather than limit 
   identical failure set), exploration budget, consecutive-sandbox-failure bail-out,
   early exit on green, and the *best* attempt's diff restored as the deliverable rather
   than whatever was on disk last. Both model clients.
-- [ ] **Phase 5 — Logging & cost**: `RunLogger` writing `events.jsonl` (every tool call,
-  tool result, model call, sandbox exec, attempt boundary — timestamped, ordered, with
-  a monotonic step id), `transcript.md` (readable), and `summary.json` (outcome, attempts
-  used, tokens, cost from a pricing table, wall time). Redaction of env/secrets.
+- [x] **Phase 5 — Logging & cost**: `RunLogger` writing `events.jsonl` (every model turn,
+  tool call, tool result, attempt boundary — timestamped, ordered, contiguous step ids),
+  `transcript.md` (readable), `patch.diff`, and `summary.json` (outcome, attempts, tokens,
+  cost, wall time). Cost prices cache writes at 1.25x and cache reads at 0.1x off
+  `total_input_tokens`, not the uncached remainder — the difference is an order of
+  magnitude on an agentic run. Secrets scrubbed recursively before anything is written.
 - [ ] **Phase 6 — SWE-bench-lite harness**: instance loading (HF → vendored JSON →
   mini-bench), repo prep at `base_commit`, environment install per instance spec,
   `test_patch` applied *after* the agent finishes so it can't read the tests, official

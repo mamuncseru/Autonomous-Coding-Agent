@@ -24,6 +24,7 @@ from codeagent.prompts import (
     build_initial_message,
     build_system_prompt,
 )
+from codeagent.runlog import NullLogger
 from codeagent.sandbox.base import Sandbox
 from codeagent.testing import PytestRunner, TestReport
 from codeagent.tools.base import ToolRegistry
@@ -162,7 +163,7 @@ class CodingAgent:
         self.sandbox = sandbox
         self.model = model
         self.config = config or AgentConfig()
-        self.logger = logger
+        self.logger = logger if logger is not None else NullLogger()
         self.registry = ToolRegistry.default(workspace, self.config.tools)
         self.runner = PytestRunner(sandbox)
 
@@ -353,8 +354,7 @@ class CodingAgent:
         return self.workspace.diff()
 
     def _log(self, event: str, **payload: Any) -> None:
-        if self.logger is not None:
-            self.logger.log(event, **payload)
+        self.logger.log(event, **payload)
 
 
 @dataclass
