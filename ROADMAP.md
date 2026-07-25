@@ -28,6 +28,7 @@ These are facts about this machine, and they shape the design rather than limit 
 | Constraint | Consequence |
 | --- | --- |
 | No `docker` / `podman` binary, no root | `Sandbox` is a protocol with two backends. `DockerSandbox` is the specified path (built, unit-tested against a faked docker CLI, and the command lines it emits are asserted). `LocalSandbox` runs the same contract via subprocess + per-instance venv with `rlimit`/timeout caps, and is what actually executes here. `--sandbox auto` picks Docker when the daemon answers. |
+| Unprivileged user namespaces **are** permitted (`unshare -rn` works) | The local backend is not a fig leaf: it takes the network away for real via an empty netns, on top of the wall-clock kill, `RLIMIT_AS`, `RLIMIT_CPU`, process-group kill, throwaway `HOME`, and scrubbed environment. It reports `network_isolated` honestly if the kernel ever refuses. |
 | No `ANTHROPIC_API_KEY` | `ModelClient` is injectable. `AnthropicClient` is the live path (cost tracking, tool use, prompt caching); `ScriptedClient` replays canned tool-call sequences so the full loop — including failed attempts and recovery — is exercised offline in tests and in `examples/offline_demo.py`. |
 | SWE-bench-lite repos are heavy (django, sympy, sphinx) | Instance environments are prepared once and cached under `~/.cache/codeagent`. The harness degrades in a documented order: HF `datasets` → vendored instance JSON → bundled mini-benchmark of self-contained real-bug fixtures, so the pipeline is always runnable end to end. |
 
@@ -41,7 +42,7 @@ These are facts about this machine, and they shape the design rather than limit 
   (line-ranged), `grep` (regex, glob-filtered, capped), `edit_file` (unique-match string
   replace), `create_file`, `apply_patch`. Path containment checked after `resolve()`.
   Tool results are truncated to a token budget. Offline tests for every tool incl. escapes.
-- [ ] **Phase 2 — Sandbox**: `Sandbox` protocol (`exec`, `write_file`, `read_file`,
+- [x] **Phase 2 — Sandbox**: `Sandbox` protocol (`exec`, `write_file`, `read_file`,
   `cleanup`) with `DockerSandbox` (image, `--network none`, `--memory`, `--cpus`,
   `--user`, bind-mounted workspace, timeout) and `LocalSandbox` (subprocess, venv,
   resource limits, temp HOME). `SandboxResult` = exit code / stdout / stderr / duration /
