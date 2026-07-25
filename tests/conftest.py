@@ -15,6 +15,9 @@ from codeagent.workspace import Workspace
 #: enough to reason about in assertions, real enough to drive the whole loop.
 SAMPLE_FILES: dict[str, str] = {
     "README.md": "# calc\n\nA tiny statistics helper.\n",
+    # An empty root conftest is how a small repo without packaging makes itself
+    # importable from its own tests; it puts the repo root on sys.path for pytest.
+    "conftest.py": "",
     "calc/__init__.py": "from calc.core import mean, median\n\n__all__ = ['mean', 'median']\n",
     "calc/core.py": textwrap.dedent(
         '''\

@@ -47,12 +47,15 @@ These are facts about this machine, and they shape the design rather than limit 
   `--user`, bind-mounted workspace, timeout) and `LocalSandbox` (subprocess, venv,
   resource limits, temp HOME). `SandboxResult` = exit code / stdout / stderr / duration /
   timed-out flag. Tests drive Docker through a fake CLI and assert the exact argv.
-- [ ] **Phase 3 — pytest runner & failure parsing**: `run_pytest` builds the invocation
-  (node ids, `-rA`, `--tb`, `-p no:cacheprovider`, junit-xml), and the parser turns raw
-  output into `TestReport` — per-test outcome, failing node ids, exception type/message,
-  the traceback frame inside the repo, plus a `FailureCategory` (collection error, import
-  error, syntax error, assertion, timeout, unrelated failure). This is the agent's
-  feedback signal, so it is parsed structurally, not regex-scraped from a summary line.
+- [x] **Phase 3 — pytest runner & failure parsing**: `build_pytest_command` fixes the
+  invocation (`-rA` for node ids on every outcome, `--tb=long`, `-p no:cacheprovider`,
+  `--color=no`), and the parser turns raw output into `TestReport` — per-test outcome,
+  failing node ids, exception type/message, the frame that raised, plus a
+  `FailureCategory` (collection error, import error, syntax error, assertion, exception,
+  timeout, no-tests-ran, sandbox error) ranked most-structural-first. Parsed from the
+  section grammar rather than the summary line, and tested against real pytest output.
+  *(Dropped junit-xml: it is a second source of truth that fails in exactly the same
+  cases as the text output, so it would add disagreement without adding coverage.)*
 - [ ] **Phase 4 — Agent loop**: the 8-attempt controller — explore → propose → edit →
   test → read failures → revise. Per-attempt snapshot/revert policy, tool-use loop with
   `is_error` feedback, stagnation detection (identical diff or identical failure set),
