@@ -1,0 +1,240 @@
+{% extends "main.html" %}
+
+{% block content %}
+<style>
+  /* Landing page only: let the sections run edge to edge. */
+  .md-content__inner { margin: 0 !important; padding: 0 !important; max-width: 100% !important; }
+  .md-content__inner::before { display: none; }
+  .md-main__inner.md-grid { margin-top: 0 !important; max-width: 100% !important; }
+  .md-content { max-width: 100% !important; }
+</style>
+
+{# ══════════════════════════════════════════════════════════════
+   HERO
+══════════════════════════════════════════════════════════════ #}
+<section class="ag-hero">
+  <div class="ag-hero__inner">
+    <div>
+      <span class="ag-badge">Autonomous agent</span>
+      <span class="ag-badge ag-badge--wip">Work in progress</span>
+      <h1>Edit, run the tests,<br><em>prove the fix works.</em></h1>
+      <p class="ag-hero__sub">
+        An autonomous coding agent that takes a repository and an issue,
+        explores with confined file and search tools, edits a git-backed copy,
+        runs pytest inside a sandbox, parses structural failures,
+        and iterates up to eight attempts — logging every step and grading
+        against SWE-bench-lite.
+      </p>
+      <div class="ag-hero__actions">
+        <a href="getting-started/" class="ag-btn ag-btn--primary">Get started →</a>
+        <a href="end-to-end/" class="ag-btn ag-btn--outline">End-to-end guide</a>
+      </div>
+    </div>
+    <div class="ag-hero__code">
+      <div class="ag-window">
+        <div class="ag-window__bar">
+          <span class="ag-window__dot"></span><span class="ag-window__dot"></span><span class="ag-window__dot"></span>
+          <span class="ag-window__title">python examples/offline_demo.py · no key, no Docker</span>
+        </div>
+<pre><span class="cm"># issue: split_bill() loses a penny on uneven splits</span>
+<span class="kw">Sandbox</span>  : local subprocess, network isolated: <span class="ok">True</span>
+
+<span class="lo">Attempt 1: <span class="bad">FAIL</span>  2 failed, 2 passed in 2.1s</span>           tests/test_core.py::test_uneven_split_keeps_every_penny
+           AssertionError: assert 999 == 1000
+<span class="hl">Attempt 2: <span class="ok">PASS</span>  4 passed in 0.2s</span>
+<span class="kw">Outcome</span>  : <span class="ok">resolved</span> after <span class="num">2</span> attempt(s), <span class="num">6</span> model call(s)
+<span class="cm"># artifacts: events.jsonl, patch.diff, summary.json, transcript.md</span></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+{# ══════════════════════════════════════════════════════════════
+   THE QUESTION
+══════════════════════════════════════════════════════════════ #}
+<section class="ag-section">
+  <div class="ag-section__inner">
+    <div class="ag-section__label">The principle</div>
+    <h2>Not "ask for a patch and hope"</h2>
+    <div class="ag-question">
+      The model gets real tools over a real checkout, its edits land on disk,
+      and the only thing that decides whether it is done is whether the test
+      suite goes green in an isolated sandbox.
+    </div>
+    <p class="ag-section__desc">
+      <code>run_tests</code> is a tool like any other, which makes an
+      <strong>attempt</strong> a concrete thing: one full run of the suite, not
+      a turn counter. Targeted node-id runs are free exploration; full runs
+      count against the 8-attempt cap. Every failure is parsed structurally from
+      pytest's section grammar, and the deliverable is always the
+      <strong>best</strong> attempt's diff, not whatever was last on disk.
+    </p>
+  </div>
+</section>
+
+{# ══════════════════════════════════════════════════════════════
+   DESIGN PRINCIPLES
+══════════════════════════════════════════════════════════════ #}
+<section class="ag-section ag-section--alt">
+  <div class="ag-section__inner">
+    <div class="ag-section__label">Design principles</div>
+    <h2>Four engineering contracts, tested offline</h2>
+    <p class="ag-section__desc">
+      Every boundary — filesystem, process, parser, and benchmark grading — is
+      enforced in code and verified by 241 offline unit and integration tests.
+    </p>
+    <div class="ag-grid">
+      <div class="ag-card">
+        <div class="ag-card__icon">🔒</div>
+        <h3>Confined workspace</h3>
+        <p>The agent works on a git-backed copy; the original repository is
+          never touched. Every tool resolves paths against the workspace root,
+          rejecting <code>..</code>, outward symlinks, and absolute paths.</p>
+      </div>
+      <div class="ag-card">
+        <div class="ag-card__icon">📦</div>
+        <h3>Sandboxed execution</h3>
+        <p>Untrusted code never runs in the agent's process.
+          <code>DockerSandbox</code> enforces container cgroups and
+          <code>--network none</code>; <code>LocalSandbox</code> uses
+          <code>unshare -rn</code>, <code>rlimit</code>, and process-group kills.</p>
+      </div>
+      <div class="ag-card">
+        <div class="ag-card__icon">🔎</div>
+        <h3>Structural failure parsing</h3>
+        <p>Parsed from pytest's section grammar against real pytest output,
+          ranking categories most-structural-first so a syntax error outranks a
+          failing assertion in the same run.</p>
+      </div>
+      <div class="ag-card">
+        <div class="ag-card__icon">🧾</div>
+        <h3>Honest logging &amp; grading</h3>
+        <p>Every run writes <code>events.jsonl</code>, <code>transcript.md</code>,
+          <code>patch.diff</code>, and <code>summary.json</code> with secrets
+          scrubbed and cache tokens priced at 1.25× write / 0.1× read.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+{# ══════════════════════════════════════════════════════════════
+   BY THE NUMBERS
+══════════════════════════════════════════════════════════════ #}
+<section class="ag-section">
+  <div class="ag-section__inner">
+    <div class="ag-section__label">Verified status</div>
+    <h2>Built, tested offline, awaiting live API evaluation</h2>
+    <p class="ag-section__desc">
+      The full agent loop, sandbox backends, structured parser, logger, CLI,
+      and SWE-bench-lite grading harness are complete. Live agent runs on
+      SWE-bench-lite wait on <code>ANTHROPIC_API_KEY</code> — see the
+      <a href="results/">results page</a> for what is verified and what is pending.
+    </p>
+    <div class="ag-grid">
+      <div class="ag-card">
+        <div class="ag-stat">241 <small>passed</small></div>
+        <h3>Offline test suite</h3>
+        <p>Runs with no API key, no Docker, and no network. Includes real
+          sandbox pytest parsing, fake Docker argv assertions, and git-generated
+          SWE-bench grading tests.</p>
+      </div>
+      <div class="ag-card">
+        <div class="ag-stat">8 <small>attempts</small></div>
+        <h3>Failure-driven loop</h3>
+        <p>Hard cap of 8 full test runs with stagnation detection, exploration
+          budgets, consecutive sandbox-error bail-out, and best-attempt diff
+          restoration.</p>
+      </div>
+      <div class="ag-card">
+        <div class="ag-stat">1/1 &amp; 18/18</div>
+        <h3>Gold harness validation</h3>
+        <p>End-to-end SWE-bench-lite grading verified on
+          <code>pallets__flask-4992</code> (F2P 1/1, P2P 18/18) with
+          pre-agent baseline measurement and post-agent test reset.</p>
+      </div>
+      <div class="ag-card">
+        <div class="ag-stat">47 <small>/ 300</small></div>
+        <h3>Default selection pool</h3>
+        <p>Pure-Python pytest-native instances drawn newest-first from the 108
+          pytest-supported SWE-bench-lite tasks; C-extension repos remain
+          selectable via <code>--instances</code>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+{# ══════════════════════════════════════════════════════════════
+   TUTORIALS
+══════════════════════════════════════════════════════════════ #}
+<section class="ag-section ag-section--alt">
+  <div class="ag-section__inner">
+    <div class="ag-section__label">Learn by doing</div>
+    <h2>Tutorials</h2>
+    <p class="ag-section__desc">Every tutorial runs offline on a laptop with no API key and no Docker.</p>
+    <div class="ag-grid">
+      <a href="tutorials/offline-demo/" class="ag-tut">
+        <div class="ag-tut__head"><div class="ag-tut__num">Tutorial 01</div><h3>Run the offline demo</h3></div>
+        <div class="ag-tut__body">
+          <p>Watch the full loop run on a real buggy repo with a scripted model:
+            the obvious first fix fails, the agent reads the assertion, and the
+            second fix passes.</p>
+          <div class="ag-tags"><span class="ag-tag">Agent loop</span><span class="ag-tag">Offline</span><span class="ag-tag">5 min</span></div>
+          <span class="ag-tut__link">Read tutorial →</span>
+        </div>
+      </a>
+      <a href="tutorials/workspace-and-tools/" class="ag-tut">
+        <div class="ag-tut__head"><div class="ag-tut__num">Tutorial 02</div><h3>Workspace containment and tools</h3></div>
+        <div class="ag-tut__body">
+          <p>Create a git-backed workspace, see path-escape attempts rejected,
+            and watch <code>edit_file</code> refuse an ambiguous match before
+            producing a clean diff.</p>
+          <div class="ag-tags"><span class="ag-tag">Tools</span><span class="ag-tag">Security</span><span class="ag-tag">10 min</span></div>
+          <span class="ag-tut__link">Read tutorial →</span>
+        </div>
+      </a>
+      <a href="tutorials/sandbox-and-parsing/" class="ag-tut">
+        <div class="ag-tut__head"><div class="ag-tut__num">Tutorial 03</div><h3>Sandboxed pytest and failure parsing</h3></div>
+        <div class="ag-tut__body">
+          <p>Execute <code>pytest</code> inside <code>LocalSandbox</code> with
+            network isolation and inspect the structured <code>TestReport</code>
+            and <code>FailureCategory</code>.</p>
+          <div class="ag-tags"><span class="ag-tag">Sandbox</span><span class="ag-tag">Parser</span><span class="ag-tag">10 min</span></div>
+          <span class="ag-tut__link">Read tutorial →</span>
+        </div>
+      </a>
+      <a href="tutorials/swebench-grading/" class="ag-tut">
+        <div class="ag-tut__head"><div class="ag-tut__num">Tutorial 04</div><h3>SWE-bench-lite selection and grading</h3></div>
+        <div class="ag-tut__body">
+          <p>Inspect the 300-row dataset breakdown, per-repo environment pins,
+            baseline measurement, and how <code>--gold</code> validates an
+            environment before trusting agent scores.</p>
+          <div class="ag-tags"><span class="ag-tag">SWE-bench</span><span class="ag-tag">Grading</span><span class="ag-tag">15 min</span></div>
+          <span class="ag-tut__link">Read tutorial →</span>
+        </div>
+      </a>
+    </div>
+  </div>
+</section>
+
+{# ══════════════════════════════════════════════════════════════
+   QUICK START
+══════════════════════════════════════════════════════════════ #}
+<section class="ag-section">
+  <div class="ag-section__inner">
+    <div class="ag-section__label">Quick start</div>
+    <h2>From clone to green demo in two minutes</h2>
+    <p class="ag-section__desc">The test suite and the scripted offline demo need no API key, no Docker, and no network.</p>
+    <div class="ag-steps">
+      <div class="ag-step"><div class="ag-step__num">01</div><h4>Clone</h4>
+        <p><code>git clone https://github.com/mamuncseru/Autonomous-Coding-Agent</code></p></div>
+      <div class="ag-step"><div class="ag-step__num">02</div><h4>Install</h4>
+        <p><code>python3.11 -m venv .venv &amp;&amp; .venv/bin/pip install -r requirements.txt</code></p></div>
+      <div class="ag-step"><div class="ag-step__num">03</div><h4>Verify</h4>
+        <p><code>.venv/bin/python -m pytest</code> — 241 offline tests</p></div>
+      <div class="ag-step"><div class="ag-step__num">04</div><h4>Run the demo</h4>
+        <p><code>.venv/bin/python examples/offline_demo.py</code> — two-attempt recovery loop</p></div>
+    </div>
+    <a href="getting-started/" class="ag-btn ag-btn--primary">Read the full guide →</a>
+  </div>
+</section>
+{% endblock %}

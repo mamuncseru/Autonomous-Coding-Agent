@@ -1,9 +1,23 @@
-# Autonomous coding agent
+# Autonomous Coding Agent
 
-An agent that takes a repository and an issue, finds the bug, fixes it, and **proves it
-by running the tests** — in a sandbox, reading the failures, and trying again up to
-eight times. Every step is logged. It is evaluated on SWE-bench-lite with official
-grading.
+[![Docs](https://img.shields.io/badge/docs-mamuncseru.github.io-9333ea)](https://mamuncseru.github.io/Autonomous-Coding-Agent/)
+![Status](https://img.shields.io/badge/status-work%20in%20progress-f59e0b)
+![Python](https://img.shields.io/badge/python-3.11%2B-3776ab)
+
+An autonomous coding agent that takes a repository and an issue, explores the
+codebase with confined tools, edits a git-backed copy, and **proves the fix by
+running `pytest` in a sandbox** — reading structured failures and iterating up
+to eight attempts. Every step is logged, and the harness evaluates on
+SWE-bench-lite with official `FAIL_TO_PASS` / `PASS_TO_PASS` grading.
+
+📖 **Documentation:** <https://mamuncseru.github.io/Autonomous-Coding-Agent/>
+
+## The principle
+
+> The loop is not "ask the model for a patch and hope". The model gets real
+> tools, its edits land on a real checkout, and the only thing that decides
+> whether it is done is whether the test suite goes green in an isolated
+> sandbox.
 
 ```
 issue ─▶ explore (grep/read) ─▶ edit ─▶ run pytest in a sandbox ─▶ read failures ─┐
@@ -11,221 +25,64 @@ issue ─▶ explore (grep/read) ─▶ edit ─▶ run pytest in a sandbox ─�
              └────────────────────── up to 8 attempts ◀───────────────────────────┘
 ```
 
-The loop is not "ask the model for a patch and hope". The model gets real tools, its
-edits land on a real checkout, and the only thing that decides whether it is done is
-whether the test suite goes green.
+## Headline status
 
----
+Live SWE-bench-lite agent numbers have not been run yet because
+`ANTHROPIC_API_KEY` is not set in the development environment. Everything
+offline is built and verified:
+
+| Check | Result | Notes |
+| --- | --- | --- |
+| Offline test suite (`pytest`) | **241 passed** | No API key, no Docker, no network |
+| Offline demo (`examples/offline_demo.py`) | **Resolved in 2 attempts** | Attempt 1 fails (`AssertionError: assert 999 == 1000`), Attempt 2 passes (4/4) |
+| SWE-bench-lite gold validation | **`pallets__flask-4992` F2P 1/1, P2P 18/18** | Full 10-instance agent eval pending `ANTHROPIC_API_KEY` |
+
+See [Results](https://mamuncseru.github.io/Autonomous-Coding-Agent/results/) for
+the dataset breakdown, gold-patch validation notes, and failure taxonomy.
 
 ## Quick start
 
 ```bash
+git clone https://github.com/mamuncseru/Autonomous-Coding-Agent.git
+cd Autonomous-Coding-Agent
 python3.11 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
-# The whole loop with no API key and no Docker: the obvious fix fails,
-# the agent reads the failure, the second fix passes.
+# 241 offline tests (no API key, no Docker, no network)
+.venv/bin/python -m pytest
+
+# Whole loop offline: obvious fix fails, agent reads failure, second fix passes
 .venv/bin/python examples/offline_demo.py
 
 # Fix a real issue in a real repository (needs ANTHROPIC_API_KEY)
 .venv/bin/python -m codeagent solve --repo /path/to/repo --issue "..."
 
-# The benchmark
-.venv/bin/python -m codeagent instances                 # what would be evaluated
-.venv/bin/python -m codeagent evaluate --gold           # validate the environments
+# SWE-bench-lite harness
+.venv/bin/python -m codeagent instances                 # list selected instances
+.venv/bin/python -m codeagent evaluate --gold           # validate environments
 .venv/bin/python -m codeagent evaluate --count 10       # run the agent
 ```
 
----
+## How the contracts are kept honest
 
-## How it works
-
-### The tools
-
-The agent gets seven tools over a **copy** of the repository (the original is never
-touched) plus `run_tests`. Every path is resolved and then checked against the workspace
-root, so `..`, symlinks pointing outward, and absolute paths are rejected by the same
-check.
-
-| Tool | What it does | Notable behaviour |
-| --- | --- | --- |
-| `list_dir` | Directory listing, 1–3 levels | Skips `.git`, caches, `node_modules` |
-| `read_file` | Line-numbered read, optional range | Refuses binaries; caps at 400 lines and says where to resume |
-| `grep` | Regex across the repo | Glob- and path-filtered; caps matches and says how to narrow |
-| `find_files` | Filename glob | Matches full path or bare name |
-| `edit_file` | Exact string replace | **Refuses an ambiguous match** and reports the count |
-| `create_file` | Write a whole file | Creates parents; says whether it overwrote |
-| `apply_patch` | Unified diff | Atomic — a failed hunk writes nothing |
-| `run_tests` | pytest in the sandbox | No arguments = full run = **one attempt**; node ids = free exploration |
-
-Every failure comes back as a `tool_result` with `is_error: true` — a bad regex is
-feedback, not a crash. Results are capped at three levels so no single call can eat the
-context window.
-
-### The loop
-
-`run_tests` being a tool is what makes an "attempt" a concrete thing: one full run of
-the suite, not a turn counter. The controller stops when:
-
-| Stop reason | Meaning |
+| Contract | Enforced by |
 | --- | --- |
-| `resolved` | The suite went green |
-| `attempts_exhausted` | Eight full runs, still red |
-| `stagnated` | Identical diff **and** identical failures three times (with a warning first) |
-| `tool_budget_exhausted` | Exploring long past the budget without testing |
-| `model_finished` | The model stopped working, after being prodded once |
-| `sandbox_failure` | Two consecutive sandbox failures — no conclusion is possible |
-| `model_error` | The model call failed |
+| **Workspace confinement:** the original repo is never touched; `..`, outward symlinks, and absolute paths are rejected after `resolve()` | `Workspace` + `ToolRegistry` (`tests/test_workspace.py`, `tests/test_tools.py`) |
+| **Sandboxed execution:** `DockerSandbox` (`--network none`, cgroups, `--user`, `--init`) or `LocalSandbox` (`unshare -rn`, `rlimit`, process-group kill, scrubbed env) | `codeagent/sandbox/` (`tests/test_sandbox.py`) |
+| **Structural failure parsing:** parsed from pytest's section grammar against real sandbox output; syntax/import errors outrank assertions | `codeagent/testing/parsing.py` (`tests/test_testing.py`) |
+| **Honest cost & logging:** `events.jsonl`, `transcript.md`, `patch.diff`, `summary.json`; secrets scrubbed recursively; cache writes 1.25×, reads 0.1× | `RunLogger`, `pricing.py` (`tests/test_runlog.py`) |
+| **Binding test isolation in grading:** `test_patch` is applied *after* the agent finishes, with test paths reset to base first; pre-agent baseline measured and reverted | `codeagent/bench/grading.py`, `harness.py` (`tests/test_bench.py`) |
 
-The deliverable is the **best** attempt's diff, not whatever was on disk when the run
-ended: green wins, then a usable run, then fewer failures, then earlier. A run that
-improves and then regresses still hands back the good version.
+## Status
 
-### The sandbox
-
-pytest runs code the agent just wrote, against tests the agent could also have touched.
-That is untrusted by construction, so it never runs in the agent's own process.
-
-| | `DockerSandbox` | `LocalSandbox` |
-| --- | --- | --- |
-| Isolation | Container, `--network none`, `--memory`/`--memory-swap`, `--cpus`, `--user`, `--init` | Subprocess, empty network namespace via unprivileged `unshare -rn` |
-| Filesystem | Workspace bind-mounted at `/workspace` | The workspace directory itself |
-| Limits | Docker cgroups + in-container `timeout` | `RLIMIT_AS`, `RLIMIT_CPU`, `RLIMIT_CORE`, wall-clock kill of the whole process group |
-| Environment | Scrubbed, throwaway `HOME` | Scrubbed, throwaway `HOME` |
-| Lifetime | One long-lived container per run, so a `pip install -e .` survives across commands | One process per command |
-
-`--sandbox auto` prefers Docker and falls back; `--sandbox docker` fails loudly rather
-than silently running tests on the host.
-
-**What the local backend does not give you**: a filesystem boundary. The tests can read
-anything the invoking user can read, and write anywhere that user can write. It reports
-`network_isolated` honestly if the kernel refuses the namespace. Use Docker when the
-repository is not one you trust.
-
-### Reading the failures
-
-The parser works off pytest's section grammar, not the "1 failed, 2 passed" line. For
-each failing test it recovers the node id, the exception type and message, and the frame
-that raised, and assigns a `FailureCategory`. Categories are ranked
-**most-structural-first**, so a syntax error outranks a failing assertion in the same run
-— fixing the assertion first would be guesswork.
-
-`usable` and `green` are kept apart on purpose: a timeout or a broken sandbox means we
-cannot conclude anything about the fix, which is different from the fix being wrong.
-
-### What gets logged
-
-Every run writes four files:
-
-| File | What it is |
+| Phase | State |
 | --- | --- |
-| `events.jsonl` | Every model turn, tool call, tool result, and attempt — ordered, timestamped, contiguous step ids (a gap means a lost event) |
-| `transcript.md` | The same run for a human who wants to know what the agent was thinking at attempt 4 |
-| `patch.diff` | The deliverable |
-| `summary.json` | Outcome, attempts, tokens, cost, wall time — the row that feeds the results table |
+| 0–2: scaffold, workspace & 7 tools, Docker + local sandboxes | ✅ Done |
+| 3–5: pytest structural parser, 8-attempt loop, logging & cache-aware pricing | ✅ Done |
+| 6–7: SWE-bench-lite harness, baseline grading, resumable evaluator, report & CLI | ✅ Done (live agent run blocked on `ANTHROPIC_API_KEY`) |
+| 8: offline demo, documentation site, checked-in evaluation results | 🚧 Offline demo and docs done; live agent results pending API key |
 
-Payloads are scrubbed for key-shaped strings before anything is written.
-
-**Cost** is computed off `total_input_tokens` with cache writes at 1.25× and cache reads
-at 0.1×. In an agentic loop the conversation is re-sent every turn, so by the tenth turn
-most of the input is a cache read; billing off `usage.input_tokens` — which is only the
-*uncached remainder* — under-reports a run by an order of magnitude. An unpriced model
-reports `unknown`, not a confident zero.
-
----
-
-## The benchmark
-
-### Instances
-
-Loaded over the HuggingFace datasets-server rows API — plain JSON, cached to
-`~/.cache/codeagent`, no `datasets`/`pyarrow` for 300 rows. `hints_text` is deliberately
-**not** carried: it is maintainer commentary from the real pull request, and feeding it
-to the agent would be grading an easier task.
-
-### Which instances, and why
-
-SWE-bench-lite's test identifiers are not uniform:
-
-| Repos | Identifier | Runner |
-| --- | --- | --- |
-| requests, pytest, sphinx, pylint, flask, seaborn, xarray, matplotlib, scikit-learn, astropy | `tests/test_x.py::TestC::test_y` | pytest |
-| django (114 instances) | `test_y (module.TestC)` | `tests/runtests.py` |
-| sympy (77 instances) | `test_y` | `bin/test` |
-
-This harness drives pytest. django and sympy need a different runner *and* a different
-output parser each; rather than run the wrong command and score a spurious failure, the
-harness detects the identifier format and reports `unsupported`. Evaluation is drawn
-from the **57 pytest-native instances**, newest first — the newest ones are the ones
-whose dependencies still resolve on a current Python.
-
-That selection is deterministic and biased, and the bias is a property of the
-environment rather than of the agent. It is stated in the results instead of hidden; a
-uniform random sample of SWE-bench-lite would mostly measure whether a 2014 package
-still installs. `--instances a,b,c` overrides it.
-
-### Environments
-
-`pip install -e .` on a 2023 Flask commit pulls today's Werkzeug, and the package fails
-to import before a single test runs. So each instance gets its own venv built from an
-`EnvironmentSpec`: the repository's own pinned test requirements (which are pinned as of
-the base commit, exactly what we want) followed by contemporaneous runtime pins.
-
-One trap worth naming: a depth-1 fetch has no tags, so `setuptools_scm` falls back to
-`0.1.dev1+g<sha>`. That is cosmetic until a project checks its own version — pytest does,
-via `minversion` in `pyproject.toml` — at which point *every* test run in that repo
-aborts with a usage error and the instance scores 0/129 for reasons that have nothing to
-do with the fix. `SETUPTOOLS_SCM_PRETEND_VERSION` is set from the version the dataset
-already knows.
-
-### Grading
-
-The official `test_patch` is applied **after** the agent is done, and the test paths are
-reset to their base state first. The agent is told not to edit tests; this is what makes
-that binding.
-
-`FAIL_TO_PASS` tests usually do not exist in the repository at the base commit — they
-arrive with the test patch. That is the point: the agent works from the issue text and
-cannot tune its fix to the assertions it will be judged on.
-
-An instance is **resolved** only if every `FAIL_TO_PASS` test passes *and* every
-`PASS_TO_PASS` test still passes. A test that did not run counts as failed — silence is
-not a pass.
-
-### Validating the harness before believing it
-
-```bash
-.venv/bin/python -m codeagent evaluate --gold
-```
-
-This applies each maintainer's own patch instead of running the agent. If the gold patch
-does not resolve an instance, the environment here is unsound and **no agent number from
-that instance means anything**. Results are in [`results/`](results/).
-
----
-
-## Results
-
-See [`results/`](results/) for the generated report, and
-[`ROADMAP.md`](ROADMAP.md) for build status.
-
----
-
-## Testing
-
-```bash
-.venv/bin/python -m pytest
-```
-
-The suite runs offline: no API key, no Docker, no network. The model is replaced by
-`ScriptedClient`, Docker by a fake CLI whose argv is asserted exactly, and the SWE-bench
-grading tests build their instance locally with a git-generated `test_patch` — a
-hand-written diff that silently failed to apply would make every grading assertion
-vacuous.
-
-The pytest parser is tested against **real** pytest output from the sandbox rather than
-fixture strings, because the whole loop depends on it being right.
-
----
+The full plan, environment constraints, and phase log are in
+[ROADMAP.md](ROADMAP.md).
 
 ## Layout
 
@@ -243,4 +100,15 @@ codeagent/
   cli.py             solve / instances / evaluate / report
 examples/
   offline_demo.py    the whole loop, no key, no Docker
+tests/               241 offline unit and integration tests
+docs/                this project's documentation site
 ```
+
+## Documentation site
+
+```bash
+pip install -r requirements-docs.txt
+mkdocs serve
+```
+
+It deploys to GitHub Pages automatically on every push to `main`.
