@@ -135,6 +135,17 @@ def run_instance(
             if not runner.is_available():
                 raise BenchmarkError("pytest is not importable in the prepared environment")
 
+            # Measured first, and reverted before the agent starts, so the agent still
+            # cannot see the tests it will be judged on.
+            baseline = measure_baseline(instance, workspace, runner)
+            outcome.baseline = baseline
+            logger.log(
+                "baseline",
+                already_failing=list(baseline.already_failing),
+                unexpectedly_passing=list(baseline.unexpectedly_passing),
+                error=baseline.error,
+            )
+
             if gold:
                 apply_gold_patch(workspace, instance)
                 outcome.status = "gold"

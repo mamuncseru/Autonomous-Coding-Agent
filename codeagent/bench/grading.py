@@ -54,6 +54,35 @@ def apply_test_patch(workspace: Workspace, instance: Instance) -> None:
         raise BenchmarkError(f"official test patch did not apply: {exc}") from None
 
 
+@dataclass(frozen=True)
+class Baseline:
+    """Which of an instance's tests pass *before* anyone touches the code.
+
+    The official SWE-bench numbers come from per-instance Docker images where every
+    PASS_TO_PASS test genuinely passes. Reproduced on an arbitrary host, a handful of
+    them fail for reasons that have nothing to do with any fix — a dependency behaves
+    differently than it did in 2023. Requiring all of them anyway marks a correct fix
+    as unresolved: in this environment the maintainers' own patches scored 126/129,
+    103/114, 52/54.
+
+    So the P2P contract is measured, not assumed: whatever passed at the base commit
+    must still pass. That grades the agent on "did you break something that worked",
+    which is the actual question, and it never lets a *newly* broken test slide.
+    """
+
+    passing: frozenset[str] = frozenset()
+    #: P2P tests that were already failing here. Reported, never held against the agent.
+    already_failing: tuple[str, ...] = ()
+    #: F2P tests that already pass at the base commit — the instance is mis-specified or
+    #: the environment is wrong, and its result should not be trusted either way.
+    unexpectedly_passing: tuple[str, ...] = ()
+    error: str = ""
+
+    @property
+    def usable(self) -> bool:
+        return not self.error and not self.unexpectedly_passing
+
+
 @dataclass
 class GradeReport:
     """The verdict for one instance."""
@@ -64,6 +93,8 @@ class GradeReport:
     fail_to_pass_failed: tuple[str, ...] = ()
     pass_to_pass_passed: tuple[str, ...] = ()
     pass_to_pass_failed: tuple[str, ...] = ()
+    #: P2P tests excluded because they were already failing before the agent ran.
+    pass_to_pass_excluded: tuple[str, ...] = ()
     error: str = ""
     report: TestReport | None = field(default=None, repr=False)
 
@@ -100,12 +131,56 @@ class GradeReport:
         }
 
 
+def test_file_targets(instance: Instance) -> list[str]:
+    return sorted(
+        {node.split("::", 1)[0] for node in (*instance.fail_to_pass, *instance.pass_to_pass)}
+    )
+
+
+def measure_baseline(
+    instance: Instance,
+    workspace: Workspace,
+    runner: PytestRunner,
+    *,
+    timeout: float = GRADING_TIMEOUT_SECONDS,
+) -> Baseline:
+    """Run the graded tests at the base commit, then put the repository back.
+
+    This has to happen before the agent starts, and it has to leave no trace: the test
+    patch is applied, measured, and reverted, so the agent still cannot see the tests it
+    will be judged on.
+    """
+    try:
+        apply_test_patch(workspace, instance)
+    except BenchmarkError as exc:
+        workspace.revert()
+        return Baseline(error=str(exc))
+
+    try:
+        report = runner.run(test_file_targets(instance), timeout=timeout)
+        if not report.usable:
+            return Baseline(error=f"baseline run did not complete: {report.headline()}")
+
+        passing = frozenset(report.passed)
+        return Baseline(
+            passing=passing,
+            already_failing=tuple(node for node in instance.pass_to_pass if node not in passing),
+            unexpectedly_passing=tuple(
+                node for node in instance.fail_to_pass if node in passing
+            ),
+        )
+    finally:
+        # Whatever happened, the agent must find a clean checkout with no test patch.
+        workspace.revert()
+
+
 def grade(
     instance: Instance,
     workspace: Workspace,
     runner: PytestRunner,
     *,
     timeout: float = GRADING_TIMEOUT_SECONDS,
+    baseline: Baseline | None = None,
 ) -> GradeReport:
     """Apply the official test patch and evaluate both test contracts."""
     try:
@@ -117,7 +192,13 @@ def grade(
     if not node_ids:
         return GradeReport(instance_id=instance.instance_id, error="instance lists no tests")
 
-    report = runner.run(node_ids, timeout=timeout)
+    # Run the *files*, not the node ids. Passing pytest a node id that no longer exists
+    # — a renamed test, a parametrisation that changed shape — is a usage error, and
+    # pytest then runs *nothing at all*: one stale identifier out of fifty-six turns a
+    # perfectly good fix into a reported 0/56. Running the files and then checking each
+    # identifier against the outcomes costs a few extra tests and cannot fail that way.
+    files = sorted({node_id.split("::", 1)[0] for node_id in node_ids})
+    report = runner.run(files, timeout=timeout)
     if not report.usable:
         return GradeReport(
             instance_id=instance.instance_id,
@@ -126,10 +207,19 @@ def grade(
         )
 
     passed = set(report.passed)
+    # Without a baseline, every PASS_TO_PASS test is required — the strict reading, and
+    # the right one when the environment is known to match the benchmark's images.
+    required = (
+        set(instance.pass_to_pass)
+        if baseline is None
+        else {node for node in instance.pass_to_pass if node in baseline.passing}
+    )
+    excluded = tuple(node for node in instance.pass_to_pass if node not in required)
+
     f2p_passed = tuple(node for node in instance.fail_to_pass if node in passed)
     f2p_failed = tuple(node for node in instance.fail_to_pass if node not in passed)
-    p2p_passed = tuple(node for node in instance.pass_to_pass if node in passed)
-    p2p_failed = tuple(node for node in instance.pass_to_pass if node not in passed)
+    p2p_passed = tuple(node for node in required if node in passed)
+    p2p_failed = tuple(node for node in instance.pass_to_pass if node in required and node not in passed)
 
     return GradeReport(
         instance_id=instance.instance_id,
@@ -139,6 +229,7 @@ def grade(
         fail_to_pass_failed=f2p_failed,
         pass_to_pass_passed=p2p_passed,
         pass_to_pass_failed=p2p_failed,
+        pass_to_pass_excluded=excluded,
         report=report,
     )
 

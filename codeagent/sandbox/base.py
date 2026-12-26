@@ -33,6 +33,10 @@ BASE_ENV: Mapping[str, str] = {
     # Keeps a failing suite from being made "green" by a stale .pyc, and keeps the
     # workspace diff free of cache files.
     "PYTHONHASHSEED": "0",
+    # Headless by construction. Without this, matplotlib probes for a GUI backend on
+    # every figure — on a machine with no display that turns a plotting-heavy suite
+    # (seaborn's is 120 tests) from a couple of minutes into tens of minutes.
+    "MPLBACKEND": "Agg",
 }
 
 

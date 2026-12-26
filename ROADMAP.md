@@ -78,10 +78,16 @@ These are facts about this machine, and they shape the design rather than limit 
   an edited test cannot survive into grading — official `FAIL_TO_PASS` + `PASS_TO_PASS`
   evaluation, and a `gold=True` mode that runs the maintainer's own patch as the
   harness's self-check. Validated end to end on `pallets__flask-4992`: F2P 1/1, P2P 18/18.
-- [ ] **Phase 7 — Evaluation run & results**: run the agent over the 10 selected
-  instances (parallel, resumable, per-instance logs), then `report.py` → results table
-  with pass rate, per-instance attempts/tokens/cost, aggregate cost, and a failure
-  analysis grouping every unresolved instance into a named failure mode.
+- [x] **Phase 7 — Evaluation run & results**: `evaluate` runs the selected instances
+  (resumable — each row is appended as it finishes, a rerun skips what is done; one
+  exploding instance cannot end the run), and `report.py` produces the results table
+  (pass rate over *all* selected and over the instances the agent could attempt,
+  per-instance attempts/tokens/cost, aggregate and per-resolved cost) plus a failure
+  analysis that puts every unresolved instance in a named bucket with what the bucket
+  means. CLI: `solve` / `instances` / `evaluate` / `evaluate --gold` / `report`.
+  **The agent's own numbers are blocked on `ANTHROPIC_API_KEY`, which is not set here**;
+  what is checked in is the `--gold` environment validation, which is the prerequisite
+  for believing any agent number at all.
 - [ ] **Phase 8 — Offline demo & docs**: `examples/offline_demo.py` (mini-bench + scripted
   model, no key, no Docker — shows a first attempt failing and a later attempt passing),
   README with architecture, the tool contracts, the sandbox threat model, how to run the

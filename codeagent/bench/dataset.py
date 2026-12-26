@@ -45,6 +45,23 @@ PYTEST_NATIVE_REPOS = frozenset(
     }
 )
 
+#: The default pool to *select* from, which is narrower than the set we can run. The
+#: repos left out — matplotlib, scikit-learn, astropy, xarray, seaborn — build C
+#: extensions or pin a scientific stack to a specific numpy/pandas pairing, and without
+#: the official Docker images their environments do not reproduce on an arbitrary host.
+#: Gold-patch validation is what established this, not guesswork: selecting newest-first
+#: across all pytest-native repos produced ten instances of which the maintainers' own
+#: patches resolved one. They remain selectable with `--instances`.
+DEFAULT_SELECTION_REPOS = frozenset(
+    {
+        "psf/requests",
+        "pytest-dev/pytest",
+        "sphinx-doc/sphinx",
+        "pylint-dev/pylint",
+        "pallets/flask",
+    }
+)
+
 
 def default_cache_dir() -> Path:
     return Path(os.environ.get("CODEAGENT_CACHE", Path.home() / ".cache" / "codeagent"))
@@ -199,16 +216,20 @@ def select_instances(
     *,
     count: int = 10,
     instance_ids: Iterable[str] | None = None,
-    repos: Iterable[str] | None = PYTEST_NATIVE_REPOS,
+    repos: Iterable[str] | None = DEFAULT_SELECTION_REPOS,
     newest_first: bool = True,
 ) -> list[Instance]:
     """Pick the evaluation set.
 
-    The default is deterministic rather than random, and biased on purpose: the newest
-    instances from pytest-native repositories are the ones whose dependencies still
-    resolve on a current Python. That bias is a property of the *environment*, not of
-    the agent, and it is stated in the results rather than hidden — a random sample
-    would mostly measure whether a 2014 package still installs.
+    The default is deterministic rather than random, and biased on purpose: newest
+    first, from the pure-Python pytest-native repositories, because those are the ones
+    whose environments reproduce on an arbitrary host. That bias is a property of the
+    *environment*, not of the agent — a uniform sample would mostly measure whether a
+    2014 package still installs, or whether matplotlib's C extensions build here.
+
+    The bias is stated in the results rather than hidden, and `--gold` is what makes it
+    checkable: an instance whose maintainer patch does not pass has an unsound
+    environment, and no agent number from it means anything.
     """
     if instance_ids is not None:
         wanted = list(instance_ids)

@@ -41,6 +41,8 @@ class EnvironmentSpec:
     install_timeout: float = 1800.0
     #: Extra arguments for every pytest invocation in this repo.
     pytest_args: tuple[str, ...] = ()
+    #: Extra environment for the install step.
+    env: dict[str, str] = field(default_factory=dict)
     notes: str = ""
 
     def packages(self) -> list[str]:
@@ -72,9 +74,19 @@ SPECS: dict[tuple[str, str], EnvironmentSpec] = {
     ("sphinx-doc/sphinx", "7.1"): EnvironmentSpec(pins=("docutils==0.20.1",)),
     ("sphinx-doc/sphinx", "5.1"): EnvironmentSpec(pins=("docutils==0.18.1", "jinja2==3.0.3")),
     ("sphinx-doc/sphinx", "5.0"): EnvironmentSpec(pins=("docutils==0.18.1", "jinja2==3.0.3")),
-    ("mwaskom/seaborn", "0.13"): EnvironmentSpec(pins=("matplotlib", "pandas", "numpy", "scipy")),
-    ("mwaskom/seaborn", "0.12"): EnvironmentSpec(pins=("matplotlib", "pandas", "numpy", "scipy")),
-    ("pydata/xarray", ""): EnvironmentSpec(pins=("numpy", "pandas", "packaging")),
+    # seaborn is the hardest environment in the set: its tests are written against a
+    # specific pandas/matplotlib pairing and fail wholesale against a newer one. These
+    # are the versions current when each release was cut.
+    ("mwaskom/seaborn", "0.13"): EnvironmentSpec(
+        pins=("numpy==1.25.2", "pandas==2.0.3", "matplotlib==3.7.2", "scipy==1.11.1"),
+        notes="seaborn 0.13 dev (Sep 2023); newer pandas breaks ~25 tests outright.",
+    ),
+    ("mwaskom/seaborn", "0.12"): EnvironmentSpec(
+        pins=("numpy==1.23.5", "pandas==1.5.3", "matplotlib==3.6.3", "scipy==1.10.1"),
+    ),
+    ("pydata/xarray", ""): EnvironmentSpec(
+        pins=("numpy==1.23.5", "pandas==1.5.3", "packaging", "pytest-xdist"),
+    ),
     ("pytest-dev/pytest", ""): EnvironmentSpec(
         # pytest's own suite exercises its plugin machinery; these are its declared
         # test dependencies.
@@ -82,6 +94,24 @@ SPECS: dict[tuple[str, str], EnvironmentSpec] = {
     ),
     ("psf/requests", ""): EnvironmentSpec(pins=("urllib3<2", "chardet", "certifi", "idna")),
 }
+
+
+def install_environment(instance: Instance) -> dict[str, str]:
+    """Environment variables for the install step.
+
+    A depth-1 fetch has no tags, so `setuptools_scm` cannot derive a version and falls
+    back to `0.1.dev1+g<sha>`. That is mostly cosmetic — until a project checks its own
+    version, as pytest does via `minversion` in `pyproject.toml`, at which point *every*
+    test run in that repo aborts with a usage error and the instance scores 0/129 for
+    reasons that have nothing to do with the fix. Declaring the version the dataset
+    already knows about removes the whole class of failure, and is inert for projects
+    that do not use setuptools_scm.
+    """
+    spec = spec_for(instance)
+    env = dict(spec.env)
+    if instance.version:
+        env.setdefault("SETUPTOOLS_SCM_PRETEND_VERSION", instance.version)
+    return env
 
 
 def spec_for(instance: Instance) -> EnvironmentSpec:

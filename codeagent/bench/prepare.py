@@ -12,6 +12,7 @@ is still sandboxed, but the benchmark's setup is not.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -20,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from codeagent.bench.dataset import Instance
-from codeagent.bench.specs import EnvironmentSpec, spec_for
+from codeagent.bench.specs import EnvironmentSpec, install_environment, spec_for
 from codeagent.errors import BenchmarkError
 
 DEFAULT_BASE_PYTHON = "python3.11"
@@ -47,7 +48,11 @@ class PreparedInstance:
 
 
 def _run(
-    command: list[str], *, cwd: Path | None = None, timeout: float = 600.0
+    command: list[str],
+    *,
+    cwd: Path | None = None,
+    timeout: float = 600.0,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
@@ -58,6 +63,7 @@ def _run(
             errors="replace",
             timeout=timeout,
             check=False,
+            env=None if env is None else {**os.environ, **env},
         )
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(command, returncode=124, stdout="", stderr="timed out")
@@ -120,8 +126,11 @@ def build_environment(
     if spec.packages():
         steps.append(("pins", [python, "-m", "pip", "-q", "install", *spec.packages()]))
 
+    install_env = install_environment(prepared.instance)
     for name, command in steps:
-        result = _run(command, cwd=prepared.repo_dir, timeout=spec.install_timeout)
+        result = _run(
+            command, cwd=prepared.repo_dir, timeout=spec.install_timeout, env=install_env
+        )
         prepared.record(name, result)
         if result.returncode != 0 and name != "upgrade pip":
             raise BenchmarkError(f"environment setup failed at '{name}': {result.stderr.strip()[-400:]}")
